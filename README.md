@@ -38,8 +38,6 @@ const deployed = await mock.deploy(api.id);
 const tickets = await fetch(`${deployed.url}/api/tickets`).then((response) => response.json());
 ```
 
-More working examples are in [`examples/`](examples/README.md). To generate an environment for another API, give your agent this prompt:
+More working examples are in [`examples`](examples/README.md).
 
-> Create a complete Mockoon API environment definition for [public or private API name], using https://github.com/yohannesHL/mock-server for context. Return only the full importable JSON document.
-
-The complete guides and API reference are in [`docs/`](docs/README.md).
+The complete guides and API reference are in [`docs`](docs/README.md).
