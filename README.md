@@ -1,12 +1,12 @@
 # Mock Server
 
-Mock Server helps developers build features faster and reduce calls to live APIs. Use predictable mock responses during feature development and end-to-end testing.
+Mock Server gives your end-to-end tests a stable, fully controlled stand-in for the APIs your app depends on. It serves Mockoon-based mock environments at fixed URLs, so tests run against predictable responses instead of live services. That means no flaky network calls, shared test data or rate limits, and no need for the real backend to be up. Define routes in the dashboard, create them from your test setup with the SDK, or start project-local Mockoon files from the CLI. The same mocks also let you build features while the real API is unfinished or unreachable.
 
-![Mock Server dashboard](docs/images/dashboard.png)
+![Mock Server dashboard showing a support portal API](docs/images/dashboard.png)
 
-It runs Mockoon environments behind stable API URLs. Create routes in the dashboard, manage them with the SDK, or start project-local Mockoon files with the CLI.
+Create endpoints in the dashboard, configure them with the SDK, or run project-local Mockoon files with the CLI. The SDK can also switch responses to match each test scenario.
 
-![Mock API route editor](docs/images/environment.png)
+![Support Portal API endpoints in the Mock Server dashboard](docs/images/environment.png)
 
 ## Run locally
 

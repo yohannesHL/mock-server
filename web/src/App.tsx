@@ -221,7 +221,7 @@ export function App() {
             onAddRoute={() => setModal("route")} onDeleteRoute={deleteRoute} onSaveDocument={saveDocument}
           /> : view === "providers" ? <ProviderCatalog templates={templates} onCreate={(template) => { setModal("create"); setCreateTemplate(template.id); }} /> : view === "projects" ? <ProjectsPage projects={projects} onCreate={() => setModal("project")} onRotate={(project) => void rotateProjectToken(project)} onRefresh={() => void loadData()} /> : <>
             <section className="page-heading">
-              <div><div className="eyebrow"><span className="eyebrow-line" /> API MOCKING</div><h1>Mock environments</h1><p>Stable API endpoints for feature development, end-to-end tests, and demos.</p></div>
+              <div><div className="eyebrow"><span className="eyebrow-line" /> API MOCKING</div><h1>Mock API endpoints</h1><p>Use controlled responses in end-to-end tests and local development without setting up the services behind them.</p></div>
               <button className="button primary" onClick={() => { setCreateTemplate(""); setModal("create"); }}><Plus size={16} /> New mock API</button>
             </section>
             <section className="stat-grid" aria-label="Overview">
@@ -240,7 +240,6 @@ export function App() {
               <section className="runtime-card panel"><div className="runtime-card-head"><div><div className="panel-kicker">RUNTIME</div><h3>Mockoon engine</h3></div><span className="health-badge"><span className="runtime-dot" /> Healthy</span></div><div className="runtime-detail"><span>Control plane</span><code>{window.location.host}</code></div><div className="runtime-detail"><span>Hosted APIs</span><code>*.{window.location.host.split(":")[0]}</code></div></section>
             </div>
           </>}
-          <footer className="page-footer"><span>Mock Server <span className="footer-sep">·</span> API mocking</span><span>Mockoon runtime <span className="footer-sep">·</span> Local development</span></footer>
         </div>
       </main>
       {modal === "create" && <CreateModal templates={templates} initialTemplate={createTemplate} onClose={() => setModal(null)} onCreate={createEnvironment} />}
