@@ -1,8 +1,7 @@
 import Fastify, { type FastifyRequest } from "fastify";
-import cookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
 import httpProxy from "http-proxy";
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
@@ -17,26 +16,52 @@ const execFile = promisify(execFileCallback);
 const config = loadConfig();
 const root = process.cwd();
 const providerDirectory = resolve(root, "providers");
-const cookieName = "mock_server_session";
-const sessionLifetimeSeconds = 12 * 60 * 60;
-const mockUrlSchema = z.object({
+const environmentCreateSchema = z.object({
   name: z.string().trim().min(2).max(64),
-  templateId: z.string().regex(/^[a-z0-9-]+$/),
-});
+  templateId: z.string().regex(/^[a-z0-9-]+$/).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+  provider: z.string().trim().min(2).max(64).optional(),
+  slug: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,42}[a-z0-9])?$/).optional(),
+}).refine((value) => Boolean(value.templateId) !== Boolean(value.data), "Provide either a templateId or a Mockoon environment document.");
 const testInstanceSchema = z.object({
   name: z.string().trim().min(2).max(64).optional(),
   templateId: z.string().regex(/^[a-z0-9-]+$/).optional(),
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,50}$/).optional(),
   data: z.record(z.string(), z.unknown()).optional(),
 }).refine((value) => value.templateId || value.data, "A templateId or environment document is required.");
-const addRouteSchema = z.object({
+const responseRuleSchema = z.object({
+  target: z.string().min(1).max(32),
+  modifier: z.string().min(1).max(128),
+  value: z.string().max(8_000),
+  invert: z.boolean().default(false),
+  operator: z.string().min(1).max(32),
+});
+const responseHeadersSchema = z.record(z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/),
+  z.string().max(8_000).refine((value) => !/[\r\n]/.test(value), "Header values cannot contain line breaks.")).refine((value) => Object.keys(value).length <= 32);
+const mockResponseInputSchema = z.object({
+  label: z.string().trim().min(1).max(128).optional(),
+  statusCode: z.number().int().min(100).max(599).default(200),
+  body: z.string().max(100_000).default("{}"),
+  headers: responseHeadersSchema.optional(),
+  latency: z.number().int().min(0).max(10_000).default(0),
+  rules: z.array(responseRuleSchema).max(32).default([]),
+  rulesOperator: z.enum(["AND", "OR"]).default("AND"),
+  disableTemplating: z.boolean().default(false),
+  fallbackTo404: z.boolean().default(false),
+  default: z.boolean().optional(),
+});
+const routeInputSchema = z.object({
   method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]),
   path: z.string().trim().min(1).max(180),
   statusCode: z.number().int().min(100).max(599).default(200),
   body: z.string().max(100_000).default("{}"),
-  headers: z.record(z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/),
-    z.string().max(8_000).refine((value) => !/[\r\n]/.test(value), "Header values cannot contain line breaks.")).refine((value) => Object.keys(value).length <= 32).optional(),
+  headers: responseHeadersSchema.optional(),
   latency: z.number().int().min(0).max(10_000).default(0),
+  disableTemplating: z.boolean().default(false),
+  rules: z.array(responseRuleSchema).max(32).default([]),
+  rulesOperator: z.enum(["AND", "OR"]).default("AND"),
+  responses: z.array(mockResponseInputSchema).min(1).max(32).optional(),
+  documentation: z.string().max(2_000).default(""),
 });
 const projectCreateSchema = z.object({ name: z.string().trim().min(2).max(64) });
 const projectConfigSchema = z.object({
@@ -65,32 +90,6 @@ const providerNames: Record<string, { name: string; provider: string; descriptio
 
 function slugify(value: string) {
   return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 44) || "mock-api";
-}
-
-function sign(payload: string) {
-  return createHmac("sha256", config.sessionSecret).update(payload).digest("base64url");
-}
-
-function createSession() {
-  const payload = Buffer.from(JSON.stringify({ email: config.adminEmail, exp: Math.floor(Date.now() / 1000) + sessionLifetimeSeconds })).toString("base64url");
-  return `${payload}.${sign(payload)}`;
-}
-
-function validSession(token?: string) {
-  if (!token) return false;
-  const [payload, signature] = token.split(".");
-  if (!payload || !signature) return false;
-  const expected = Buffer.from(sign(payload));
-  const actual = Buffer.from(signature);
-  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return false;
-  try {
-    const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    return session.email === config.adminEmail && Number(session.exp) > Date.now() / 1000;
-  } catch { return false; }
-}
-
-function hasSession(request: FastifyRequest) {
-  return validSession(request.cookies?.[cookieName]);
 }
 
 function bearerToken(request: FastifyRequest) {
@@ -161,18 +160,25 @@ async function validateEnvironment(data: Record<string, any>, dataDir: string) {
   }
 }
 
-function basicRoute(environment: Record<string, any>, input: z.infer<typeof addRouteSchema>) {
-  const templateResponse = environment.routes?.[0]?.responses?.[0] ?? {};
-  const response = {
-    ...structuredClone(templateResponse),
-    uuid: randomUUID(), body: input.body, latency: input.latency, statusCode: input.statusCode,
-    label: "Default response", headers: Object.entries(input.headers ?? { "Content-Type": "application/json" }).map(([key, value]) => ({ key, value })),
-    bodyType: "INLINE", filePath: "", databucketID: "", rules: [], rulesOperator: "AND",
-    disableTemplating: true, fallbackTo404: false, default: true, callbacks: [],
-  };
+function basicRoute(environment: Record<string, any>, input: z.infer<typeof routeInputSchema>, routeUuid: string = randomUUID()) {
+  const templateResponse = environment.routes?.[0]?.responses?.[0] ?? { sendFileAsBody: false, crudKey: "id" };
+  const responses = input.responses ?? [{
+    label: "Default response", statusCode: input.statusCode, body: input.body, headers: input.headers,
+    latency: input.latency, rules: input.rules, rulesOperator: input.rulesOperator,
+    disableTemplating: input.disableTemplating, fallbackTo404: false, default: true,
+  }];
   const route = {
-    uuid: randomUUID(), type: "http", documentation: "", method: input.method.toLowerCase(),
-    endpoint: input.path.replace(/^\/+/, "").replace(/\/+$/, ""), responses: [response],
+    uuid: routeUuid, type: "http", documentation: input.documentation, method: input.method.toLowerCase(),
+    endpoint: input.path.replace(/^\/+/, "").replace(/\/+$/, ""),
+    responses: responses.map((response, index) => ({
+      ...structuredClone(templateResponse),
+      uuid: randomUUID(), body: response.body, latency: response.latency, statusCode: response.statusCode,
+      label: response.label ?? `Response ${index + 1}`,
+      headers: Object.entries(response.headers ?? { "Content-Type": "application/json" }).map(([key, value]) => ({ key, value })),
+      bodyType: "INLINE", filePath: "", databucketID: "", rules: response.rules,
+      rulesOperator: response.rulesOperator, disableTemplating: response.disableTemplating,
+      fallbackTo404: response.fallbackTo404, default: response.default ?? (index === responses.length - 1 && response.rules.length === 0), callbacks: [],
+    })),
     responseMode: null, streamingMode: null, streamingInterval: 0,
   };
   return route;
@@ -184,7 +190,6 @@ async function main() {
   const templates = await loadTemplates();
   const app = Fastify({ logger: { level: config.nodeEnv === "test" ? "warn" : "info" }, bodyLimit: 1_000_000 });
   const proxy = httpProxy.createProxyServer({ proxyTimeout: 60_000, timeout: 60_000 });
-  await app.register(cookie);
 
   app.addHook("onRequest", async (request, reply) => {
     const hostname = (request.headers.host ?? "").split(":")[0].toLowerCase();
@@ -211,34 +216,7 @@ async function main() {
     raw.end(JSON.stringify({ error: "Mock environment is temporarily unavailable" }));
   });
 
-  app.addHook("preHandler", async (request, reply) => {
-    if (!request.url.startsWith("/api/")) return;
-    if (["/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/logout"].includes(request.url.split("?")[0])) return;
-    if (request.url.startsWith("/api/cli/")) return;
-    if (request.url.startsWith("/api/test/") && config.nodeEnv === "test" && config.testToken
-      && request.headers["x-mock-server-test-token"] === config.testToken) return;
-    if (!hasSession(request)) return reply.code(401).send({ error: "Sign in to manage mock environments." });
-  });
-
   app.get("/api/health", async () => ({ ok: true, service: "mock-server" }));
-  app.get("/api/auth/status", async (request) => ({ authenticated: hasSession(request), email: config.adminEmail }));
-  app.post<{ Body: { email?: string; password?: string } }>("/api/auth/login", async (request, reply) => {
-    const email = request.body?.email?.trim().toLowerCase();
-    const password = request.body?.password ?? "";
-    const supplied = Buffer.from(password);
-    const expected = Buffer.from(config.adminPassword);
-    if (!email || email !== config.adminEmail.toLowerCase() || supplied.length !== expected.length || !timingSafeEqual(supplied, expected))
-      return reply.code(401).send({ error: "Email or password is incorrect." });
-    reply.setCookie(cookieName, createSession(), {
-      path: "/", httpOnly: true, sameSite: "strict", secure: config.nodeEnv === "production",
-      maxAge: sessionLifetimeSeconds,
-    });
-    return { authenticated: true, email: config.adminEmail };
-  });
-  app.post("/api/auth/logout", async (_request, reply) => {
-    reply.clearCookie(cookieName, { path: "/" });
-    return { authenticated: false };
-  });
 
   app.get("/api/templates", async () => [...templates.values()].map(({ data, ...template }) => ({ ...template, routeCount: data.routes?.length ?? 0 })));
   app.get("/api/environments", async () => Promise.all((await store.list()).map((environment) => runtime.details(environment))));
@@ -350,17 +328,20 @@ async function main() {
     return { project: project.name, status: "inactive" };
   });
   app.post<{ Body: unknown }>("/api/environments", async (request, reply) => {
-    const parsed = mockUrlSchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: "Enter a name and choose a provider template." });
-    const template = templates.get(parsed.data.templateId);
-    if (!template) return reply.code(404).send({ error: "Provider template not found." });
-    const data = regenerateUuids(structuredClone(template.data));
+    const parsed = environmentCreateSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Enter a name and provide either a provider template or a Mockoon environment document." });
+    const template = parsed.data.templateId ? templates.get(parsed.data.templateId) : undefined;
+    if (parsed.data.templateId && !template) return reply.code(404).send({ error: "Provider template not found." });
+    const data = regenerateUuids(structuredClone(parsed.data.data ?? template!.data));
     data.name = parsed.data.name;
     data.hostname = "127.0.0.1";
     data.port = 0;
+    try { await validateEnvironment(data, config.dataDir); }
+    catch (error) { return reply.code(422).send({ error: "Mockoon rejected this environment document.", detail: error instanceof Error ? error.message : "Validation failed" }); }
     const existing = await store.list();
     const environment = await store.create({
-      name: parsed.data.name, slug: makeSlug(parsed.data.name, existing), provider: template.provider, data,
+      name: parsed.data.name, slug: makeSlug(parsed.data.slug ?? parsed.data.name, existing),
+      provider: parsed.data.provider ?? template?.provider ?? "Custom API", data,
     });
     return reply.code(201).send(await runtime.details(environment));
   });
@@ -416,12 +397,14 @@ async function main() {
   app.post<{ Params: { id: string }; Body: unknown }>("/api/environments/:id/routes", async (request, reply) => {
     const current = await store.get(request.params.id);
     if (!current) return reply.code(404).send({ error: "Mock environment not found." });
-    const parsed = addRouteSchema.safeParse(request.body);
+    const parsed = routeInputSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "Enter a valid method, path, response, and delay." });
     const data = structuredClone(current.data);
     const route = basicRoute(data, parsed.data);
     data.routes = [...(data.routes ?? []), route];
     data.rootChildren = [...(data.rootChildren ?? []), { type: "route", uuid: route.uuid }];
+    try { await validateEnvironment(data, config.dataDir); }
+    catch (error) { return reply.code(422).send({ error: "Mockoon rejected this route configuration.", detail: error instanceof Error ? error.message : "Validation failed" }); }
     await store.updateData(current.id, data);
     const saved = await store.get(current.id);
     if (current.status === "running" && saved) {
@@ -432,6 +415,29 @@ async function main() {
       }
     }
     return reply.code(201).send(await runtime.details((await store.get(current.id))!));
+  });
+
+  app.put<{ Params: { id: string; routeId: string }; Body: unknown }>("/api/environments/:id/routes/:routeId", async (request, reply) => {
+    const current = await store.get(request.params.id);
+    if (!current) return reply.code(404).send({ error: "Mock environment not found." });
+    const routeIndex = (current.data.routes ?? []).findIndex((route: Record<string, unknown>) => route.uuid === request.params.routeId);
+    if (routeIndex < 0) return reply.code(404).send({ error: "Route not found." });
+    const parsed = routeInputSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Enter a valid method, path, response, and delay." });
+    const data = structuredClone(current.data);
+    data.routes[routeIndex] = basicRoute(data, parsed.data, request.params.routeId);
+    try { await validateEnvironment(data, config.dataDir); }
+    catch (error) { return reply.code(422).send({ error: "Mockoon rejected this route configuration.", detail: error instanceof Error ? error.message : "Validation failed" }); }
+    await store.updateData(current.id, data);
+    const saved = await store.get(current.id);
+    if (current.status === "running" && saved) {
+      try { await runtime.deploy(saved); }
+      catch (error) {
+        await store.updateData(current.id, current.data);
+        return reply.code(422).send({ error: error instanceof Error ? error.message : "The updated route could not be deployed." });
+      }
+    }
+    return runtime.details((await store.get(current.id))!);
   });
 
   app.delete<{ Params: { id: string; routeId: string } }>("/api/environments/:id/routes/:routeId", async (request, reply) => {
@@ -486,8 +492,7 @@ async function main() {
 
   const staticRoot = resolve(root, "web/dist");
   if (await stat(staticRoot).then(() => true, () => false)) {
-    await app.register(fastifyStatic, { root: staticRoot, prefix: "/", wildcard: false });
-    app.get("/*", async (_request, reply) => reply.sendFile("index.html"));
+    await app.register(fastifyStatic, { root: staticRoot, prefix: "/" });
   }
 
   app.setErrorHandler((error, _request, reply) => {

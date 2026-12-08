@@ -1,0 +1,10 @@
+[
+  {{#repeat 3}}
+    {
+      "id": "{{faker 'string.uuid'}}",
+      "subject": "Support request from {{faker 'person.firstName'}}",
+      "status": "open",
+      "createdAt": "{{faker 'date.past'}}"
+    }
+  {{/repeat}}
+]

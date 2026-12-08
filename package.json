@@ -2,7 +2,15 @@
   "name": "mock-server",
   "version": "0.1.0",
   "type": "module",
-  "bin": { "mock-server": "bin/mock-server.mjs" },
+  "bin": {
+    "mock-server": "bin/mock-server.mjs"
+  },
+  "exports": {
+    "./sdk": {
+      "types": "./sdk/index.d.ts",
+      "import": "./sdk/index.mjs"
+    }
+  },
   "engines": {
     "node": ">=24.0.0 <27"
   },
@@ -14,10 +22,9 @@
     "start": "node --env-file-if-exists=.env dist/server/index.js",
     "start:test": "NODE_ENV=test node --env-file-if-exists=.env --import tsx server/index.ts",
     "cli": "node bin/mock-server.mjs",
-    "fixtures:validate": "mockoon-cli validate --data providers/*.json providers/marketing-app/*.json"
+    "fixtures:validate": "mockoon-cli validate --data providers/*.json providers/ads/*.json providers/social-media/*.json"
   },
   "dependencies": {
-    "@fastify/cookie": "^11.0.2",
     "@fastify/static": "^8.2.0",
     "@libsql/client": "^0.18.0",
     "@mockoon/cli": "9.9.0",

@@ -1,0 +1,292 @@
+{
+  "uuid": "2a60660e-44d3-4710-9df7-713d5bb6dc94",
+  "lastMigration": 33,
+  "name": "Support Portal API",
+  "endpointPrefix": "",
+  "latency": 0,
+  "port": 4114,
+  "hostname": "127.0.0.1",
+  "folders": [],
+  "routes": [
+    {
+      "uuid": "b708c6bb-aa26-4ae9-b544-fc985cf7f6fd",
+      "type": "http",
+      "documentation": "Returns the signed-in portal customer.",
+      "method": "get",
+      "endpoint": "api/session",
+      "responses": [
+        {
+          "uuid": "0cab155a-6dae-4b9d-8d1c-fe3a56984b49",
+          "body": "{\"user\":{\"id\":\"customer-42\",\"name\":\"Morgan Lee\",\"email\":\"morgan@example.test\",\"role\":\"customer\"}}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "Customer session",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "AND",
+          "disableTemplating": false,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    },
+    {
+      "uuid": "771b3253-6953-4be4-8ef1-1d31d3faef3a",
+      "type": "http",
+      "documentation": "Returns tickets; select empty and unavailable scenarios with x-portal-scenario.",
+      "method": "get",
+      "endpoint": "api/tickets",
+      "responses": [
+        {
+          "uuid": "44042ab1-3ec1-4ee1-9b9a-60162802d8e8",
+          "body": "[]",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "Empty list",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [
+            {
+              "target": "header",
+              "modifier": "x-portal-scenario",
+              "value": "empty",
+              "invert": false,
+              "operator": "equals"
+            }
+          ],
+          "rulesOperator": "AND",
+          "disableTemplating": false,
+          "fallbackTo404": false,
+          "default": false,
+          "crudKey": "id",
+          "callbacks": []
+        },
+        {
+          "uuid": "770a6095-14e1-4223-a749-529091a35778",
+          "body": "{\"error\":{\"code\":\"TICKETS_UNAVAILABLE\",\"message\":\"Tickets are temporarily unavailable.\"}}",
+          "latency": 200,
+          "statusCode": 503,
+          "label": "Unavailable",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "Retry-After",
+              "value": "5"
+            }
+          ],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [
+            {
+              "target": "header",
+              "modifier": "x-portal-scenario",
+              "value": "unavailable",
+              "invert": false,
+              "operator": "equals"
+            }
+          ],
+          "rulesOperator": "AND",
+          "disableTemplating": false,
+          "fallbackTo404": false,
+          "default": false,
+          "crudKey": "id",
+          "callbacks": []
+        },
+        {
+          "uuid": "ed37366d-90ea-40ee-9606-936bb1066ee1",
+          "body": "[\n  {{#repeat 3}}\n    {\n      \"id\": \"{{faker 'string.uuid'}}\",\n      \"subject\": \"Support request from {{faker 'person.firstName'}}\",\n      \"status\": \"open\",\n      \"createdAt\": \"{{faker 'date.past'}}\"\n    }\n  {{/repeat}}\n]\n",
+          "latency": 40,
+          "statusCode": 200,
+          "label": "Ticket list",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "AND",
+          "disableTemplating": false,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    },
+    {
+      "uuid": "c8dc3e13-c9e3-4f33-a417-eda7367f7b8a",
+      "type": "http",
+      "documentation": "Returns one ticket. Use ?scenario=not-found to simulate a missing ticket.",
+      "method": "get",
+      "endpoint": "api/tickets/:id",
+      "responses": [
+        {
+          "uuid": "8c953a95-32a4-49a7-adab-4a35a6ed0ad5",
+          "body": "{\"error\":{\"code\":\"TICKET_NOT_FOUND\",\"message\":\"Ticket not found.\"}}",
+          "latency": 0,
+          "statusCode": 404,
+          "label": "Ticket not found",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [
+            {
+              "target": "query",
+              "modifier": "scenario",
+              "value": "not-found",
+              "invert": false,
+              "operator": "equals"
+            }
+          ],
+          "rulesOperator": "AND",
+          "disableTemplating": false,
+          "fallbackTo404": false,
+          "default": false,
+          "crudKey": "id",
+          "callbacks": []
+        },
+        {
+          "uuid": "d1c375a1-aad3-47a8-8a9f-55857d1469c1",
+          "body": "{\"id\":\"{{urlParam 'id'}}\",\"subject\":\"Support request from {{faker 'person.firstName'}}\",\"status\":\"open\"}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "Ticket detail",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "AND",
+          "disableTemplating": false,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    },
+    {
+      "uuid": "8a8a062c-07c1-4466-a9d3-fd1e632f3744",
+      "type": "http",
+      "documentation": "Creates a support ticket and returns its generated record.",
+      "method": "post",
+      "endpoint": "api/tickets",
+      "responses": [
+        {
+          "uuid": "4637cd40-53a7-41b7-a53e-ff8ae1bae467",
+          "body": "{\"id\":\"{{faker 'string.uuid'}}\",\"subject\":\"Support request from {{faker 'person.firstName'}}\",\"status\":\"open\"}",
+          "latency": 0,
+          "statusCode": 201,
+          "label": "Ticket created",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "AND",
+          "disableTemplating": false,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    }
+  ],
+  "rootChildren": [
+    {
+      "type": "route",
+      "uuid": "b708c6bb-aa26-4ae9-b544-fc985cf7f6fd"
+    },
+    {
+      "type": "route",
+      "uuid": "771b3253-6953-4be4-8ef1-1d31d3faef3a"
+    },
+    {
+      "type": "route",
+      "uuid": "c8dc3e13-c9e3-4f33-a417-eda7367f7b8a"
+    },
+    {
+      "type": "route",
+      "uuid": "8a8a062c-07c1-4466-a9d3-fd1e632f3744"
+    }
+  ],
+  "proxyMode": false,
+  "proxyHost": "",
+  "proxyRemovePrefix": false,
+  "tlsOptions": {
+    "enabled": false,
+    "type": "CERT",
+    "pfxPath": "",
+    "certPath": "",
+    "keyPath": "",
+    "caPath": "",
+    "passphrase": ""
+  },
+  "cors": false,
+  "headers": [],
+  "proxyReqHeaders": [],
+  "proxyResHeaders": [],
+  "data": [],
+  "callbacks": []
+}

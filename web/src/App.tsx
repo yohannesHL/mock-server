@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, ArrowLeft, ArrowUpRight, Box, Check, ChevronDown, CircleHelp,
+  Activity, ArrowLeft, ArrowUpRight, Box, Check,
   Clipboard, Code2, Copy, Database, ExternalLink, FileJson2, Globe2,
-  LoaderCircle, LogOut, Plus, Radio, RefreshCw, Search, Server, Settings2,
+  LoaderCircle, Plus, Radio, RefreshCw, Search, Server,
   ShieldCheck, SquareTerminal, Trash2, X, Zap, FolderGit2, KeyRound,
 } from "lucide-react";
 
@@ -14,15 +14,15 @@ type Environment = {
   id: string; name: string; slug: string; provider: string; status: "stopped" | "running" | "error";
   url: string; internalPort?: number; data?: EnvironmentData; projectId?: string | null; testInstance?: boolean;
 };
-type AuthState = { authenticated: boolean; email: string };
 type Project = { id: string; name: string; slug: string; status: "active" | "inactive"; environments: Environment[]; createdAt: string };
 type ProjectCredential = { project: Pick<Project, "id" | "name" | "slug">; token: string };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body != null && !headers.has("content-type")) headers.set("content-type", "application/json");
   const response = await fetch(path, {
     ...init,
-    credentials: "include",
-    headers: { "content-type": "application/json", ...init?.headers },
+    headers,
   });
   if (response.status === 204) return undefined as T;
   const payload = await response.json().catch(() => ({}));
@@ -37,7 +37,6 @@ function methodColor(method: string) {
 function routeCount(environment: Environment) { return environment.data?.routes?.length ?? 0; }
 
 export function App() {
-  const [auth, setAuth] = useState<AuthState | null>(null);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -60,17 +59,13 @@ export function App() {
   async function loadData() {
     setLoading(true);
     try {
-      const status = await request<AuthState>("/api/auth/status");
-      setAuth(status);
-      if (status.authenticated) {
-        const [nextTemplates, nextEnvironments, nextProjects] = await Promise.all([
-          request<Template[]>("/api/templates"), request<Environment[]>("/api/environments"), request<Project[]>("/api/projects"),
-        ]);
-        setTemplates(nextTemplates);
-        setEnvironments(nextEnvironments);
-        setProjects(nextProjects);
-        setSelectedId((current) => current && nextEnvironments.some((item) => item.id === current) ? current : null);
-      }
+      const [nextTemplates, nextEnvironments, nextProjects] = await Promise.all([
+        request<Template[]>("/api/templates"), request<Environment[]>("/api/environments"), request<Project[]>("/api/projects"),
+      ]);
+      setTemplates(nextTemplates);
+      setEnvironments(nextEnvironments);
+      setProjects(nextProjects);
+      setSelectedId((current) => current && nextEnvironments.some((item) => item.id === current) ? current : null);
     } catch (error) {
       notify("error", error instanceof Error ? error.message : "Could not reach the mock server.");
     } finally { setLoading(false); }
@@ -84,7 +79,7 @@ export function App() {
   useEffect(() => { void loadData(); }, []);
 
   useEffect(() => {
-    if (!auth?.authenticated || view !== "projects") return;
+    if (view !== "projects") return;
     let disposed = false;
     const refreshProjects = async () => {
       try {
@@ -94,7 +89,7 @@ export function App() {
     };
     const timer = window.setInterval(() => void refreshProjects(), 3000);
     return () => { disposed = true; window.clearInterval(timer); };
-  }, [auth?.authenticated, view]);
+  }, [view]);
 
   async function createEnvironment(name: string, templateId: string) {
     try {
@@ -187,21 +182,14 @@ export function App() {
     } catch (error) { notify("error", error instanceof Error ? error.message : "Could not save environment."); }
   }
 
-  async function logout() {
-    await request("/api/auth/logout", { method: "POST" });
-    setAuth({ authenticated: false, email: auth?.email ?? "" });
-  }
-
-  if (loading && !auth) return <div className="boot"><div className="boot-mark">M</div><LoaderCircle className="spin" size={18} /><span>Connecting to runtime</span></div>;
-  if (!auth?.authenticated) return <Login email={auth?.email ?? "admin@example.test"} onSuccess={() => void loadData()} />;
+  if (loading && !templates.length && !environments.length) return <div className="boot"><div className="boot-mark">M</div><LoaderCircle className="spin" size={18} /><span>Connecting to runtime</span></div>;
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><div className="brand-mark"><span>M</span></div><div><strong>mock server</strong><small>API workspace</small></div></div>
-        <div className="workspace-switcher"><div className="workspace-icon">L</div><span>Launchpad workspace</span><ChevronDown size={15} /></div>
-        <div className="nav-label">WORKSPACE</div>
-        <nav className="side-nav" aria-label="Workspace navigation">
+        <div className="brand"><div className="brand-mark"><span>M</span></div><div><strong>mock server</strong><small>API mocking</small></div></div>
+        <div className="nav-label">DEVELOPMENT</div>
+        <nav className="side-nav" aria-label="Main navigation">
           <button className={`nav-item ${view === "environments" && !selected ? "selected" : ""}`} onClick={() => { setSelectedId(null); setView("environments"); }}><Server size={17} /> Mock environments <span className="nav-count">{environments.length}</span></button>
           <button className={`nav-item ${view === "projects" ? "selected" : ""}`} onClick={() => { setSelectedId(null); setView("projects"); }}><FolderGit2 size={17} /> Projects <span className="nav-count">{projects.length}</span></button>
           <button className={`nav-item ${view === "providers" ? "selected" : ""}`} onClick={() => { setSelectedId(null); setView("providers"); }}><Box size={17} /> Provider catalog</button>
@@ -212,20 +200,18 @@ export function App() {
           {environments.slice(0, 8).map((environment) => <button key={environment.id} className={`nav-item env-nav-item ${selectedId === environment.id ? "selected" : ""}`} onClick={() => { setSelectedId(environment.id); setView("environments"); }}>
             <span className={`status-mark ${environment.status}`} /><span className="nav-env-name">{environment.name}</span>
           </button>)}
-          {environments.length > 8 && <span className="more-envs">+{environments.length - 8} more in workspace</span>}
+          {environments.length > 8 && <span className="more-envs">+{environments.length - 8} more</span>}
           {!environments.length && <p className="nav-empty">Your environments will appear here.</p>}
         </nav>
         <div className="sidebar-bottom">
           <div className="runtime-chip"><span className="runtime-dot" /> Runtime available <span className="runtime-port">:{window.location.port || "4310"}</span></div>
-          <button className="nav-item footer-nav" onClick={() => void logout()}><LogOut size={16} /> Sign out</button>
-          <div className="user-row"><div className="avatar">{auth.email.slice(0, 1).toUpperCase()}</div><div className="user-info"><strong>{auth.email}</strong><span>Workspace admin</span></div><Settings2 size={16} className="user-settings" /></div>
         </div>
       </aside>
 
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : view === "providers" ? "Provider catalog" : view === "projects" ? "Projects" : "Mock environments"}</strong></div>
-          <div className="topbar-actions"><div className="runtime-pill"><span className="runtime-dot" /> Runtime healthy</div><button className="help-button" aria-label="Help"><CircleHelp size={17} /></button><button className="avatar top-avatar" aria-label="Account menu">{auth.email.slice(0, 1).toUpperCase()}</button></div>
+          <div className="breadcrumbs"><span>Mock Server</span><span className="crumb-slash">/</span><strong>{selected ? selected.name : view === "providers" ? "Provider catalog" : view === "projects" ? "Projects" : "Mock environments"}</strong></div>
+          <div className="topbar-actions"><div className="runtime-pill"><span className="runtime-dot" /> Runtime healthy</div></div>
         </header>
 
         <div className="content-wrap">
@@ -235,11 +221,11 @@ export function App() {
             onAddRoute={() => setModal("route")} onDeleteRoute={deleteRoute} onSaveDocument={saveDocument}
           /> : view === "providers" ? <ProviderCatalog templates={templates} onCreate={(template) => { setModal("create"); setCreateTemplate(template.id); }} /> : view === "projects" ? <ProjectsPage projects={projects} onCreate={() => setModal("project")} onRotate={(project) => void rotateProjectToken(project)} onRefresh={() => void loadData()} /> : <>
             <section className="page-heading">
-              <div><div className="eyebrow"><span className="eyebrow-line" /> DEVELOPMENT WORKSPACE</div><h1>Mock environments</h1><p>Stable API endpoints for development, integration tests, and demos.</p></div>
+              <div><div className="eyebrow"><span className="eyebrow-line" /> API MOCKING</div><h1>Mock environments</h1><p>Stable API endpoints for feature development, end-to-end tests, and demos.</p></div>
               <button className="button primary" onClick={() => { setCreateTemplate(""); setModal("create"); }}><Plus size={16} /> New mock API</button>
             </section>
-            <section className="stat-grid" aria-label="Workspace overview">
-              <Stat label="Environments" value={String(environments.length).padStart(2, "0")} detail="Saved in this workspace" icon={<Database size={17} />} />
+            <section className="stat-grid" aria-label="Overview">
+              <Stat label="Environments" value={String(environments.length).padStart(2, "0")} detail="Saved environments" icon={<Database size={17} />} />
               <Stat label="Deployed" value={String(runningCount).padStart(2, "0")} detail={runningCount ? "Serving requests now" : "No active runtimes"} icon={<Radio size={17} />} tone="green" />
               <Stat label="Routes" value={String(totalRoutes).padStart(2, "0")} detail="Across all environments" icon={<Activity size={17} />} />
               <Stat label="Provider templates" value={String(templates.length).padStart(2, "0")} detail="Ready to add" icon={<Box size={17} />} />
@@ -254,7 +240,7 @@ export function App() {
               <section className="runtime-card panel"><div className="runtime-card-head"><div><div className="panel-kicker">RUNTIME</div><h3>Mockoon engine</h3></div><span className="health-badge"><span className="runtime-dot" /> Healthy</span></div><div className="runtime-detail"><span>Control plane</span><code>{window.location.host}</code></div><div className="runtime-detail"><span>Hosted APIs</span><code>*.{window.location.host.split(":")[0]}</code></div></section>
             </div>
           </>}
-          <footer className="page-footer"><span>Mock Server <span className="footer-sep">·</span> API workspace</span><span>Mockoon runtime <span className="footer-sep">·</span> Local development</span></footer>
+          <footer className="page-footer"><span>Mock Server <span className="footer-sep">·</span> API mocking</span><span>Mockoon runtime <span className="footer-sep">·</span> Local development</span></footer>
         </div>
       </main>
       {modal === "create" && <CreateModal templates={templates} initialTemplate={createTemplate} onClose={() => setModal(null)} onCreate={createEnvironment} />}
@@ -264,20 +250,6 @@ export function App() {
       {notice && <div className={`toast ${notice.type}`} role="status"><span className="toast-icon">{notice.type === "success" ? <Check size={16} /> : <X size={16} />}</span>{notice.text}</div>}
     </div>
   );
-}
-
-function Login({ email, onSuccess }: { email: string; onSuccess: () => void }) {
-  const [address, setAddress] = useState(email);
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function submit(event: React.FormEvent) {
-    event.preventDefault(); setBusy(true); setError("");
-    try { await request("/api/auth/login", { method: "POST", body: JSON.stringify({ email: address, password }) }); onSuccess(); }
-    catch (issue) { setError(issue instanceof Error ? issue.message : "Sign in failed."); }
-    finally { setBusy(false); }
-  }
-  return <main className="login-shell"><div className="login-card"><div className="login-brand"><div className="brand-mark"><span>M</span></div><div><strong>mock server</strong><small>API workspace</small></div></div><div className="login-copy"><div className="eyebrow"><span className="eyebrow-line" /> PRIVATE WORKSPACE</div><h1>Sign in to your mocks.</h1><p>Manage provider environments, routes, and stable API URLs from one place.</p></div><form onSubmit={submit} className="login-form"><label>Email address<input type="email" autoComplete="username" required value={address} onChange={(event) => setAddress(event.target.value)} /></label><label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>{error && <div className="field-error" role="alert">{error}</div>}<button className="button primary full" disabled={busy}>{busy && <LoaderCircle size={15} className="spin" />} Sign in <ArrowUpRight size={15} /></button></form><div className="login-hint"><ShieldCheck size={15} /><span>For local setup, use the admin credentials in your <code>.env</code> file.</span></div></div><div className="login-foot">Mock Server <span>·</span> Private developer workspace</div></main>;
 }
 
 function Stat({ label, value, detail, icon, tone }: { label: string; value: string; detail: string; icon: React.ReactNode; tone?: string }) {
@@ -317,7 +289,7 @@ function ProjectsPage({ projects, onCreate, onRotate, onRefresh }: { projects: P
   return <>
     <section className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> PROJECT RUNNERS</div><h1>Projects</h1><p>Start a project from its config file. Its API URLs accept requests while the CLI is connected.</p></div><button className="button primary" onClick={onCreate}><Plus size={16} /> Connect project</button></section>
     <section className="stat-grid project-stat-grid" aria-label="Project overview">
-      <Stat label="Projects" value={String(projects.length).padStart(2, "0")} detail="Configured in this workspace" icon={<FolderGit2 size={17} />} />
+      <Stat label="Projects" value={String(projects.length).padStart(2, "0")} detail="Configured for the CLI" icon={<FolderGit2 size={17} />} />
       <Stat label="Active" value={String(projects.filter((project) => project.status === "active").length).padStart(2, "0")} detail="CLI connected and ready" icon={<Radio size={17} />} tone="green" />
       <Stat label="Hosted URLs" value={String(projects.reduce((sum, project) => sum + project.environments.length, 0)).padStart(2, "0")} detail="Across connected projects" icon={<Globe2 size={17} />} />
       <Stat label="Command" value="CLI" detail="Run from a project directory" icon={<SquareTerminal size={17} />} />
@@ -352,7 +324,7 @@ function EnvironmentDetail({ environment, busy, onBack, onDeploy, onStop, onDele
   }
   return <>
     <div className="detail-back"><button className="back-button" onClick={onBack}><ArrowLeft size={15} /> All environments</button><span className="breadcrumb-slash">/</span><span>{environment.provider}</span></div>
-    <section className="detail-heading"><div><div className="detail-title-row"><span className="env-symbol large"><Globe2 size={19} /></span><div><div className="eyebrow"><span className="eyebrow-line" /> {environment.provider.toUpperCase()}</div><h1>{environment.name}</h1></div></div><p className="detail-subtitle">Edit routes and deploy this environment to your workspace.</p></div><div className="detail-actions"><button className="button danger-quiet" onClick={onDelete}><Trash2 size={15} /> Delete</button>{environment.status === "running" ? <button className="button secondary" onClick={onStop} disabled={busy}>{busy ? <LoaderCircle size={15} className="spin" /> : <span className="stop-square" />} Stop</button> : <button className="button primary" onClick={onDeploy} disabled={busy}>{busy ? <LoaderCircle size={15} className="spin" /> : <Zap size={15} />} Deploy mock</button>}</div></section>
+    <section className="detail-heading"><div><div className="detail-title-row"><span className="env-symbol large"><Globe2 size={19} /></span><div><div className="eyebrow"><span className="eyebrow-line" /> {environment.provider.toUpperCase()}</div><h1>{environment.name}</h1></div></div><p className="detail-subtitle">Edit routes and deploy this environment.</p></div><div className="detail-actions"><button className="button danger-quiet" onClick={onDelete}><Trash2 size={15} /> Delete</button>{environment.status === "running" ? <button className="button secondary" onClick={onStop} disabled={busy}>{busy ? <LoaderCircle size={15} className="spin" /> : <span className="stop-square" />} Stop</button> : <button className="button primary" onClick={onDeploy} disabled={busy}>{busy ? <LoaderCircle size={15} className="spin" /> : <Zap size={15} />} Deploy mock</button>}</div></section>
     <section className="endpoint-banner"><div className="endpoint-banner-icon"><Globe2 size={17} /></div><div className="endpoint-banner-main"><span>BASE URL</span><code>{environment.url}</code></div><span className={`status-pill ${environment.status}`}><span className="status-mark" />{environment.status === "running" ? "Live" : environment.status === "error" ? "Error" : "Stopped"}</span><button className="button secondary small" onClick={() => void copyUrl()}>{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copied" : "Copy URL"}</button><a className="icon-button endpoint-open" href={environment.url} target="_blank" rel="noreferrer" aria-label="Open mock API"><ExternalLink size={15} /></a></section>
     <section className="panel route-panel"><div className="panel-heading route-heading"><div><h2>Routes</h2><p>{routes.length} endpoints configured in this environment</p></div><div className="route-heading-actions"><button className="button secondary small" onClick={() => setAdvanced((value) => !value)}><FileJson2 size={14} /> {advanced ? "Hide JSON" : "Edit JSON"}</button><button className="button primary small" onClick={onAddRoute}><Plus size={14} /> Add route</button></div></div>
       {advanced ? <div className="json-editor"><div className="json-editor-head"><span><Code2 size={14} /> Mockoon environment document</span><button className="button primary small" onClick={saveAdvanced}>Save document</button></div><textarea aria-label="Mockoon environment JSON" spellCheck={false} value={draft} onChange={(event) => setDraft(event.target.value)} /></div> : routes.length ? <div className="route-list"><div className="route-list-head"><span>METHOD</span><span>PATH</span><span>DEFAULT RESPONSE</span><span>LATENCY</span><span /></div>{routes.map((route) => {

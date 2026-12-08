@@ -1,0 +1,11 @@
+{
+  "name": "support-portal-demo",
+  "server": "http://127.0.0.1:4310",
+  "environments": [
+    {
+      "name": "Support Portal API",
+      "slug": "support",
+      "file": "./mocks/support-portal-api.json"
+    }
+  ]
+}
